@@ -236,6 +236,9 @@ class CinemanaResourceAdapter(
             if ((tokens[1] == "movie") == series) return emptyList()
         }
         val data = tmdb("$kind/$tmdbId")
+        val expectedImdb = CinemanaIdentity.imdbId(tokens[0])
+            ?: CinemanaIdentity.imdbId(data.optString("imdb_id"))
+            ?: if (series) optional { CinemanaIdentity.imdbId(tmdb("$kind/$tmdbId/external_ids").optString("imdb_id")) } else null
         val year = data.optString(if (series) "first_air_date" else "release_date").take(4).toIntOrNull()
         val variants = mutableListOf(data.optString(if (series) "name" else "title"), data.optString(if (series) "original_name" else "original_title"))
         val translations = optional { tmdb("$kind/$tmdbId/translations").optJSONArray("translations") }
@@ -265,9 +268,15 @@ class CinemanaResourceAdapter(
             versions.first().copy(aliases = versions.flatMap { it.aliases }.distinct())
         }
         val matches = entries.filter { entry ->
-            queries.any { query -> entry.aliases.any { normalize(query) == normalize(it) } } &&
-                CinemanaIdentity.yearMatches(entry.year?.take(4)?.toIntOrNull(), year,
-                    data.optString("last_air_date").take(4).toIntOrNull(), series)
+            CinemanaIdentity.matches(
+                expectedImdb = expectedImdb,
+                candidateImdb = entry.imdbId,
+                titleMatches = queries.any { query -> entry.aliases.any { normalize(query) == normalize(it) } },
+                candidateYear = entry.year?.take(4)?.toIntOrNull(),
+                firstYear = year,
+                lastYear = data.optString("last_air_date").take(4).toIntOrNull(),
+                series = series,
+            )
         }
         if (!series) {
             if (matches.size > 1 && matches.any { !CinemanaEditions.explicit(it.aliases) }) return emptyList()

@@ -21,7 +21,8 @@ class CinemanaClient(
     data class Entry(
         val id: String, val title: String, val poster: String?,
         val year: String?, val isSeries: Boolean,
-        val aliases: List<String> = listOf(title)
+        val aliases: List<String> = listOf(title),
+        val imdbId: String? = null
     )
     data class Episode(val videoId: String, val season: Int, val episode: Int, val title: String)
     data class Stream(val url: String, val quality: String, val container: String)
@@ -217,7 +218,8 @@ class CinemanaClient(
             .firstNotNullOfOrNull { item.optString(it).takeIf(String::isNotBlank) }
         val poster = image?.let { if (isHttp(it)) it else baseUrl.trimEnd('/') + "/" + it.trimStart('/') }
         return Entry(finalId, title(item), poster, item.optString("year").ifBlank { null }, series,
-            listOf("en_title", "ar_title", "other_title", "title").map { item.optString(it) }.filter { it.isNotBlank() }.distinct())
+            listOf("en_title", "ar_title", "other_title", "title").map { item.optString(it) }.filter { it.isNotBlank() }.distinct(),
+            CinemanaIdentity.imdbId(item.optString("imdbUrlRef").ifBlank { item.optString("imdb_id") }))
     }
 
     private fun title(item: JSONObject): String = listOf("en_title", "ar_title", "other_title", "title")
