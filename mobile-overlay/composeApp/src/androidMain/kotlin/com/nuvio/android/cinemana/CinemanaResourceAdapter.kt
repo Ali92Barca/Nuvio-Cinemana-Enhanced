@@ -264,8 +264,13 @@ class CinemanaResourceAdapter(
         val entries = coroutineScope {
             queries.map { query -> async { optional { client.search(query, series, 5) }.orEmpty() } }
                 .flatMap { it.await() }
-        }.groupBy { it.id }.map { (_, versions) ->
-            versions.first().copy(aliases = versions.flatMap { it.aliases }.distinct())
+        }.groupBy { it.id }.mapNotNull { (_, versions) ->
+            val imdbIds = versions.mapNotNull { it.imdbId }.distinct()
+            if (imdbIds.size > 1) return@mapNotNull null
+            versions.first().copy(
+                aliases = versions.flatMap { it.aliases }.distinct(),
+                imdbId = imdbIds.singleOrNull(),
+            )
         }
         val matches = entries.filter { entry ->
             CinemanaIdentity.matches(
