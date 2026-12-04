@@ -189,11 +189,14 @@ class CinemanaResourceAdapterTest {
     }
 
     @Test fun continuousNumberingPreservesVideoIdentity() {
-        val episodes = listOf(CinemanaEpisodeMapping.EpisodeRef("42", 1, 13, "Episode 13"))
+        val episodes = (1..13).map { number ->
+            CinemanaEpisodeMapping.EpisodeRef((29 + number).toString(), if (number == 13) 2 else 1, number, "Episode $number")
+        }
         val normalized = CinemanaEpisodeMapping.normalizeContinuous(episodes, mapOf(1 to 12, 2 to 12))
-        assertEquals("42", normalized.single().videoId)
-        assertEquals(2, normalized.single().season)
-        assertEquals(1, normalized.single().episode)
+        assertEquals("42", normalized.last().videoId)
+        assertEquals(2, normalized.last().season)
+        assertEquals(1, normalized.last().episode)
+        assertEquals(episodes.takeLast(1), CinemanaEpisodeMapping.normalizeContinuous(episodes.takeLast(1), mapOf(1 to 12, 2 to 12)))
         assertEquals(episodes, CinemanaEpisodeMapping.normalizeContinuous(episodes, mapOf(1 to 12, 3 to 12)))
     }
 

@@ -16,6 +16,28 @@ def replace(path, old, new):
         raise RuntimeError(f'Upstream integration seam changed: {path}: {old[:70]!r}')
     target.write_text(text.replace(old, new))
 
+app = 'composeApp/src/commonMain/kotlin/com/nuvio/app/App.kt'
+replace(app, '?.let(WatchProgressRepository::progressForVideo)',
+        '''?.let { videoId ->
+                    WatchProgressRepository.progressForVideo(
+                        videoId = videoId,
+                        parentMetaId = item.parentMetaId.takeIf { it.isNotBlank() },
+                        seasonNumber = item.seasonNumber,
+                        episodeNumber = item.episodeNumber,
+                    )
+                }''')
+
+identity = 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/watchprogress/WatchProgressIdentity.kt'
+replace(identity, '    if (candidates.isEmpty()) return null',
+        '''    if (candidates.isEmpty()) {
+        if (parentMetaId.isNullOrBlank() || seasonNumber == null || episodeNumber == null) return null
+        // A different playback ID can represent the same episode under the same parent.
+        return asSequence()
+            .filter { it.parentMetaId == parentMetaId }
+            .filter { it.seasonNumber == seasonNumber && it.episodeNumber == episodeNumber }
+            .maxWithOrNull(watchProgressEntryFreshnessComparator)
+    }''')
+
 platform = 'composeApp/src/androidMain/kotlin/com/nuvio/app/features/addons/AddonPlatform.android.kt'
 replace(platform, 'actual suspend fun httpGetText(url: String): String =\n    executeTextRequest(',
         'actual suspend fun httpGetText(url: String): String =\n    com.nuvio.android.cinemana.CinemanaProvider.handle(url) ?: executeTextRequest(')
