@@ -41,6 +41,25 @@ class CinemanaResourceAdapter(
         val result = when (resource) {
             "catalog" -> {
                 val query = extra["search"].orEmpty()
+                if (query.isBlank() && id.startsWith("cinemana-home-")) {
+                    val skip = (extra["skip"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
+                    val rows = client.homeGroupPage(id.removePrefix("cinemana-home-"), skip / 12)
+                    val metas = JSONArray()
+                    for (index in skip % 12 until rows.length()) {
+                        val row = rows.optJSONObject(index)
+                        val rowType = when (row?.optInt("kind")) {
+                            1 -> "movie"
+                            2 -> "series"
+                            else -> null
+                        }
+                        val meta = if (row != null && rowType != null) {
+                            client.entry(row, rowType == "series")?.let { preview(it, rowType) }
+                        } else null
+                        // Keep source slots so the host cursor advances past filtered rows.
+                        metas.put(meta ?: JSONObject.NULL)
+                    }
+                    return JSONObject().put("metas", metas).toString()
+                }
                 val entries = if (query.isNotBlank()) client.search(query, type == "series")
                 else {
                     val category = CinemanaCatalogs.category(id) ?: error("Unknown Cinemana catalog")
@@ -91,7 +110,7 @@ class CinemanaResourceAdapter(
         return result.toString()
     }
 
-    fun manifest(): JSONObject {
+    suspend fun manifest(): JSONObject {
         val types = listOf("movie", "series")
         val resources = JSONArray().put("catalog")
         resources.put(JSONObject().put("name", "meta").put("types", JSONArray(types)).put("idPrefixes", JSONArray(listOf("cinemana:", "cinemana-series:"))))
@@ -100,6 +119,23 @@ class CinemanaResourceAdapter(
                 .put("idPrefixes", JSONArray(listOf("cinemana:", "cinemana-series:", "tt", "imdb:", "tmdb:"))))
         }
         val catalogs = JSONArray()
+        val homeGroups = optional { client.homeGroups() } ?: JSONArray()
+        val seenGroups = mutableSetOf<String>()
+        for (index in 0 until homeGroups.length()) {
+            val group = homeGroups.optJSONObject(index) ?: continue
+            val groupId = group.optString("groupsID")
+            val title = group.optString("title").trim()
+            if (!groupId.matches(Regex("[0-9]+")) || title.isBlank() || !seenGroups.add(groupId)) continue
+
+            val rows = group.optJSONArray("content") ?: JSONArray()
+            val kinds = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optInt("kind") }
+            val type = if (kinds.isNotEmpty() && kinds.all { it == 2 }) "series" else "movie"
+            catalogs.put(JSONObject()
+                .put("id", "cinemana-home-$groupId")
+                .put("type", type)
+                .put("name", "Cinemana • $title")
+                .put("extra", JSONArray().put(JSONObject().put("name", "skip"))))
+        }
         for (type in types) {
             catalogs.put(JSONObject().put("id", "cinemana_search_$type").put("type", type)
                 .put("name", "Cinemana").put("extra", JSONArray().put(JSONObject().put("name", "search").put("isRequired", true))))

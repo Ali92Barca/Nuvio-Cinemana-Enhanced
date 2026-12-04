@@ -63,12 +63,32 @@ class CinemanaResourceAdapterTest {
         assertEquals(0, stream.getJSONArray("subtitles").length())
     }
 
-    @Test fun manifestAdvertisesMoviesSeriesAndExternalStreams() {
+    @Test fun manifestAdvertisesMoviesSeriesAndExternalStreams() = runBlocking {
         val manifest = adapter { error("No network expected") }.manifest()
         assertEquals(32, manifest.getJSONArray("catalogs").length())
         val resources = manifest.getJSONArray("resources").toString()
         assertTrue(resources.contains("tmdb:"))
         assertTrue(resources.contains("subtitles"))
+    }
+
+    @Test fun liveCollectionsExposeMixedContentAndPreserveCursorSlots() = runBlocking {
+        val provider = adapter { url ->
+            when {
+                url.endsWith("/videoGroups/lang/ar/level/0") ->
+                    """{"groups":[{"groupsID":"12","title":"New","content":[{"kind":1},{"kind":2}]}]}"""
+                url.endsWith("/groupID/12/level/0/itemsPerPage/12/page/1") ->
+                    """[{"kind":1,"nb":"42","en_title":"Film"},{"kind":9},{"kind":2,"nb":"43","en_title":"Show"}]"""
+                else -> error("Unexpected resource: $url")
+            }
+        }
+        val manifest = provider.manifest()
+        assertEquals("cinemana-home-12", manifest.getJSONArray("catalogs").getJSONObject(0).getString("id"))
+        val metas = JSONObject(provider.handle("$base/catalog/movie/cinemana-home-12/skip=12.json")!!)
+            .getJSONArray("metas")
+        assertEquals(3, metas.length())
+        assertEquals("movie", metas.getJSONObject(0).getString("type"))
+        assertTrue(metas.isNull(1))
+        assertEquals("series", metas.getJSONObject(2).getString("type"))
     }
 
     @Test fun neverInterceptsOtherHosts() = runBlocking {

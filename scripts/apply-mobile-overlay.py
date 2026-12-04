@@ -38,6 +38,50 @@ replace(identity, '    if (candidates.isEmpty()) return null',
             .maxWithOrNull(watchProgressEntryFreshnessComparator)
     }''')
 
+episode_cards = 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailSeriesContent.kt'
+replace(episode_cards, 'import androidx.compose.runtime.Composable',
+        '''import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.nuvio.app.features.downloads.DownloadStatus
+import com.nuvio.app.features.downloads.DownloadsRepository
+import nuvio.composeapp.generated.resources.compose_player_downloaded''')
+replace(episode_cards, '    val hasVideos = meta.videos.isNotEmpty()',
+        '''    val downloads by DownloadsRepository.uiState.collectAsState()
+    LaunchedEffect(meta.id) {
+        DownloadsRepository.removeMissingCompletedDownloads()
+    }
+    val downloadedEpisodes = remember(meta.id, downloads.items) {
+        downloads.items.asSequence()
+            .filter { it.status == DownloadStatus.Completed && it.parentMetaId == meta.id }
+            .map { it.seasonNumber to it.episodeNumber }
+            .toSet()
+    }
+    val hasVideos = meta.videos.isNotEmpty()''')
+for component in ('EpisodeHorizontalRow', 'EpisodeHorizontalColumn'):
+    replace(episode_cards, f'MetaEpisodeCardStyle.{"Horizontal" if component == "EpisodeHorizontalRow" else "VerticalHorizontal"} -> {component}(\n',
+            f'MetaEpisodeCardStyle.{"Horizontal" if component == "EpisodeHorizontalRow" else "VerticalHorizontal"} -> {component}(\n                            downloadedEpisodes = downloadedEpisodes,\n')
+    replace(episode_cards, f'private fun {component}(\n',
+            f'private fun {component}(\n    downloadedEpisodes: Set<Pair<Int?, Int?>>,\n')
+for component in ('EpisodeHorizontalCard', 'EpisodeListCard'):
+    replace(episode_cards, f'private fun {component}(\n',
+            f'private fun {component}(\n    isDownloaded: Boolean,\n')
+cards_path = root / episode_cards
+cards = cards_path.read_text()
+for component, expected in [('EpisodeHorizontalCard', 2), ('EpisodeListCard', 1)]:
+    import re
+    pattern = rf'({component}\(\n)( +)(video = episode,)'
+    if cards.count('isDownloaded = episode.season != null') < 3:
+        cards, count = re.subn(pattern, r'\1\2isDownloaded = episode.season != null && episode.episode != null &&\n\2    (episode.season to episode.episode) in downloadedEpisodes,\n\2\3', cards)
+        if count not in (0, expected):
+            raise RuntimeError(f'Episode card call sites changed: {component}')
+badge = 'text = video.episodeBadge(),'
+download_badge = 'text = if (isDownloaded) video.episodeBadge() + " · " + stringResource(Res.string.compose_player_downloaded) else video.episodeBadge(),'
+if cards.count(download_badge) != 2:
+    if cards.count(badge) != 2:
+        raise RuntimeError('Episode badge locations changed')
+    cards = cards.replace(badge, download_badge)
+cards_path.write_text(cards)
+
 platform = 'composeApp/src/androidMain/kotlin/com/nuvio/app/features/addons/AddonPlatform.android.kt'
 replace(platform, 'actual suspend fun httpGetText(url: String): String =\n    executeTextRequest(',
         'actual suspend fun httpGetText(url: String): String =\n    com.nuvio.android.cinemana.CinemanaProvider.handle(url) ?: executeTextRequest(')

@@ -198,6 +198,16 @@ class CinemanaClient(
         }
     }
 
+    suspend fun homeGroups(): JSONArray =
+        get("/api/android/videoGroups/lang/ar/level/0").optJSONArray("groups") ?: JSONArray()
+
+    suspend fun homeGroupPage(groupId: String, page: Int): JSONArray {
+        require(groupId.matches(Regex("[0-9]+"))) { "Invalid Cinemana Home group ID" }
+        require(page in 0..500) { "Invalid Cinemana Home page" }
+        val path = "/api/android/videoListPagination/groupID/$groupId/level/0/itemsPerPage/12/page/$page"
+        return get(path).optJSONArray("info") ?: JSONArray()
+    }
+
     private suspend fun get(path: String): JSONObject {
         val raw = transport(baseUrl.trimEnd('/') + path)
         return if (raw.trimStart().startsWith("[")) JSONObject().put("info", JSONArray(raw))
